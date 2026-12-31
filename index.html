@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AETHER // CITADEL 09 — Scroll 3D Architecture</title>
+  <meta name="description" content="Ultra-detailed single-file Three.js scroll-driven 3D web experience with custom GLSL shaders, telemetry HUD, Web Audio synth, and live configurator." />
+  <style>
+    :root {
+      --bg: #05070d;
+      --bg-alt: #0b1020;
+      --ink: #eef4ff;
+      --muted: rgba(238, 244, 255, 0.66);
+      --accent: #38bdf8;
+      --accent-2: #f97316;
+      --accent-3: #a855f7;
+      --glass: rgba(8, 13, 26, 0.68);
+      --line: rgba(148, 197, 255, 0.18);
+      --radius: 16px;
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    body[data-palette="ember"] {
+      --bg: #0c0605;
+      --bg-alt: #1f0d09;
+      --accent: #fb7185;
+      --accent-2: #f59e0b;
+      --accent-3: #ef4444;
+      --line: rgba(251, 113, 133, 0.22);
+    }
+
+    body[data-palette="emerald"] {
+      --bg: #040b09;
+      --bg-alt: #091f19;
+      --accent: #34d399;
+      --accent-2: #2dd4bf;
+      --accent-3: #a3e635;
+      --line: rgba(52, 211, 153, 0.22);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      min-height: 100vh;
+      overflow-x: hidden;
+      background:
+        radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 42%),
+        radial-gradient(circle at 85% 78%, color-mix(in srgb, var(--accent-3) 14%, transparent), transparent 46%),
+        var(--bg);
+      transition: background-color 0.7s var(--ease), color 0.5s var(--ease);
+    }
+
+    /* Preloader */
+    .preloader {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: grid;
+      place-items: center;
+      background: #04060b;
+      transition: opacity 0.65s var(--ease), visibility 0.65s var(--ease);
+    }
+    .preloader.is-done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .preloader__box {
+      width: min(360px, 84vw);
+      border: 1px solid var(--line);
+      background: rgba(10, 16, 30, 0.85);
+      padding: 24px;
+      border-radius: var(--radius);
+      font-family: var(--font-mono);
+    }
+    .preloader__label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .preloader__bar {
+      height: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .preloader__fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.25s ease;
+    }
+
+    /* Canvas */
+    #scene-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      touch-action: pan-y;
+    }
+
+    /* Subtle scanline & vignette overlay */
+    .fx-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at center, transparent 52%, rgba(0, 0, 0, 0.62) 100%),
+        repeating-linear-gradient(
+          to bottom,
+          transparent 0px,
+          transparent 3px,
+          rgba(255, 255, 255, 0.015) 4px
+        );
+    }
+
+    /* Top Bar */
+    .hud-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      height: 64px;
+      padding: 0 clamp(14px, 3vw, 36px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--glass);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .brand__dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+    }
+    .nav-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav-pills::-webkit-scrollbar { display: none; }
+    .nav-pill {
+      appearance: none;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 7px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .nav-pill:hover, .nav-pill.is-active {
+      color: var(--ink);
+      border-color: var(--line);
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .icon-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 8px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .icon-btn:hover { border-color: var(--accent); background: rgba(255, 255, 255, 0.1); }
+    .icon-btn:active { transform: scale(0.97); }
+    .icon-btn.is-on { border-color: var(--accent); color: var(--accent); }
+
+    /* Telemetry Strip */
+    .telemetry {
+      position: fixed;
+      left: clamp(14px, 3vw, 36px);
+      bottom: clamp(14px, 3vh, 28px);
+      z-index: 35;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .telemetry strong { color: var(--ink); font-weight: 600; }
+
+    /* Scroll Ruler */
+    .ruler {
+      position: fixed;
+      right: clamp(10px, 2vw, 24px);
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .ruler__track {
+      width: 3px;
+      height: 180px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+    .ruler__fill {
+      width: 100%;
+      height: 0%;
+      background: linear-gradient(180deg, var(--accent), var(--accent-2));
+    }
+    .ruler__pct {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+      writing-mode: vertical-rl;
+      letter-spacing: 0.14em;
+    }
+
+    /* Configurator Drawer */
+    .drawer {
+      position: fixed;
+      top: 76px;
+      right: clamp(14px, 3vw, 36px);
+      width: min(340px, calc(100vw - 28px));
+      z-index: 50;
+      border-radius: var(--radius);
+      background: rgba(8, 13, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--line);
+      padding: 18px;
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    }
+    .drawer.is-open { display: flex; }
+    .drawer__title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .ctrl {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .ctrl__row { display: flex; justify-content: space-between; }
+    .ctrl input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .palette-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .palette-btn {
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .palette-btn.is-selected { border-color: var(--accent); background: rgba(255, 255, 255, 0.12); }
+
+    /* Story Sections */
+    main.chapters {
+      position: relative;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .chapter {
+      min-height: 118vh;
+      padding: 110px clamp(20px, 6vw, 96px);
+      display: grid;
+      align-items: center;
+    }
+    .card {
+      pointer-events: auto;
+      max-width: 540px;
+      padding: clamp(22px, 3.6vw, 38px);
+      border-radius: var(--radius);
+      background: var(--glass);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--line);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+      transform: translateY(28px);
+      opacity: 0.35;
+      transition: transform 0.7s var(--ease), opacity 0.7s var(--ease), border-color 0.4s ease;
+    }
+    .chapter.is-active .card {
+      transform: translateY(0);
+      opacity: 1;
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    }
+    .chapter--right { justify-items: end; }
+    .chapter--center { justify-items: center; text-align: center; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    h1, h2 {
+      font-size: clamp(2.1rem, 5.4vw, 4.4rem);
+      line-height: 0.98;
+      letter-spacing: -0.035em;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .card p {
+      font-size: clamp(0.96rem, 1.3vw, 1.12rem);
+      line-height: 1.65;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-family: var(--font-mono);
+    }
+    .metric span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .metric strong { font-size: 15px; color: var(--ink); }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .primary-btn {
+      appearance: none;
+      border: none;
+      border-radius: 999px;
+      padding: 13px 24px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #05070d;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 84px;
+      transform: translateX(-50%) translateY(16px);
+      z-index: 60;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(10, 16, 30, 0.94);
+      border: 1px solid var(--accent);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 780px) {
+      .nav-pills { display: none; }
+      .telemetry { display: none; }
+      .ruler { display: none; }
+      .chapter { min-height: 105vh; padding: 92px 16px; }
+    }
+  </style>
+</head>
+<body data-palette="cyber">
+  <div class="preloader" id="preloader">
+    <div class="preloader__box">
+      <div class="preloader__label">
+        <span>BOOTING CITADEL 09</span>
+        <span id="loadPct">0%</span>
+      </div>
+      <div class="preloader__bar"><div class="preloader__fill" id="loadFill"></div></div>
+    </div>
+  </div>
+
+  <div class="fx-vignette"></div>
+  <canvas id="scene-canvas"></canvas>
+
+  <header class="hud-header">
+    <div class="brand"><span class="brand__dot"></span>AETHER // 09</div>
+    <nav class="nav-pills" id="navPills" aria-label="Chapters">
+      <button class="nav-pill is-active" data-target="0">00 Launch</button>
+      <button class="nav-pill" data-target="1">01 Ring</button>
+      <button class="nav-pill" data-target="2">02 Core</button>
+      <button class="nav-pill" data-target="3">03 Array</button>
+      <button class="nav-pill" data-target="4">04 Horizon</button>
+      <button class="nav-pill" data-target="5">05 Deck</button>
+      <button class="nav-pill" data-target="6">06 Gate</button>
+    </nav>
+    <div class="hud-actions">
+      <button class="icon-btn" id="audioBtn" type="button">Audio: Off</button>
+      <button class="icon-btn" id="configBtn" type="button">Controls</button>
+    </div>
+  </header>
+
+  <aside class="drawer" id="configDrawer" aria-label="3D Controls">
+    <div class="drawer__title">
+      <span>Live Shader & Rig</span>
+      <button class="icon-btn" id="closeDrawerBtn" type="button" style="padding:4px 9px;">X</button>
+    </div>
+    <div class="palette-row">
+      <button class="palette-btn is-selected" data-palette="cyber">Cyber</button>
+      <button class="palette-btn" data-palette="ember">Ember</button>
+      <button class="palette-btn" data-palette="emerald">Emerald</button>
+    </div>
+    <label class="ctrl">
+      <div class="ctrl__row"><span>Orbit Speed</span><span id="speedVal">1.0x</span></div>
+      <input id="speedRange" type="range" min="0" max="3" step="0.1" value="1" />
+    </label>
+    <label class="ctrl">
+      <div class="ctrl__row"><span>Core Turbulence</span><span id="turbVal">1.2</span></div>
+      <input id="turbRange" type="range" min="0.2" max="3" step="0.1" value="1.2" />
+    </label>
+    <label class="ctrl">
+      <div class="ctrl__row"><span>Scroll Smoothing</span><span id="dampVal">0.08</span></div>
+      <input id="dampRange" type="range" min="0.02" max="0.25" step="0.01" value="0.08" />
+    </label>
+    <div class="cta-row">
+      <button class="icon-btn" id="exportJsonBtn" type="button" style="flex:1;">Copy Config JSON</button>
+      <button class="icon-btn" id="resetCamBtn" type="button">Reset</button>
+    </div>
+  </aside>
+
+  <div class="ruler" aria-hidden="true">
+    <div class="ruler__track"><div class="ruler__fill" id="rulerFill"></div></div>
+    <div class="ruler__pct" id="rulerPct">000%</div>
+  </div>
+
+  <div class="telemetry" id="telemetry">
+    <span>SCROLL <strong id="tScroll">0.00</strong></span>
+    <span>CAM <strong id="tCam">0, 0, 0</strong></span>
+    <span>FPS <strong id="tFps">60</strong></span>
+    <span>DPR <strong id="tDpr">1.0</strong></span>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <main class="chapters" id="chapters">
+    <section class="chapter is-active" data-index="0">
+      <article class="card">
+        <div class="eyebrow">Sector 00 // Orbital Ascent</div>
+        <h1>Citadel Beyond Gravity</h1>
+        <p>A scroll-scrubbed 3D architecture built with custom GLSL plasma shaders, gyroscopic containment rings, and drag-assisted camera parallax.</p>
+        <div class="metrics">
+          <div class="metric"><span>Altitude</span><strong>418 km</strong></div>
+          <div class="metric"><span>Velocity</span><strong>7.66 km/s</strong></div>
+          <div class="metric"><span>Shader</span><strong>GLSL v2</strong></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="chapter chapter--right" data-index="1">
+      <article class="card">
+        <div class="eyebrow">Sector 01 // Gyroscopic Ring</div>
+        <h2>Counter-Rotating Armor</h2>
+        <p>Nested bevelled rings stabilize angular momentum while routing telemetry across twelve optical bus segments.</p>
+        <div class="metrics">
+          <div class="metric"><span>Segments</span><strong>12 Nodes</strong></div>
+          <div class="metric"><span>Tolerance</span><strong>0.002°</strong></div>
+          <div class="metric"><span>Alloy</span><strong>Ti-Al-V</strong></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="chapter" data-index="2">
+      <article class="card">
+        <div class="eyebrow">Sector 02 // Flux Core</div>
+        <h2>Harmonic Plasma Cell</h2>
+        <p>Simplex-inspired trigonometric wave interference drives the central core, shifting frequency as your scroll velocity spikes.</p>
+        <div class="metrics">
+          <div class="metric"><span>Output</span><strong>94.8 GW</strong></div>
+          <div class="metric"><span>Phase</span><strong>Locked</strong></div>
+          <div class="metric"><span>Thermal</span><strong>412 K</strong></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="chapter chapter--right" data-index="3">
+      <article class="card">
+        <div class="eyebrow">Sector 03 // Relay Array</div>
+        <h2>Distributed Satellites</h2>
+        <p>Instanced orbital beacons track the monolith’s heading and project directional light cones across the lower deck.</p>
+        <div class="metrics">
+          <div class="metric"><span>Beacons</span><strong>24 Active</strong></div>
+          <div class="metric"><span>Latency</span><strong>1.4 ms</strong></div>
+          <div class="metric"><span>Band</span><strong>Ka-Optic</strong></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="chapter chapter--center" data-index="4">
+      <article class="card">
+        <div class="eyebrow">Sector 04 // Event Horizon</div>
+        <h2>Grid Horizon & Dust</h2>
+        <p>A procedural terrain plane and 2,400-point starfield warp together, responding to both vertical scroll and touch drag.</p>
+        <div class="metrics">
+          <div class="metric"><span>Particles</span><strong>2,400</strong></div>
+          <div class="metric"><span>Grid Span</span><strong>160 m</strong></div>
+          <div class="metric"><span>Fog</span><strong>Exp2</strong></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="chapter" data-index="5">
+      <article class="card">
+        <div class="eyebrow">Sector 05 // Telemetry Deck</div>
+        <h2>Real-Time Tuning</h2>
+        <p>Open Controls in the top-right corner to swap color palettes, crank core turbulence, or copy a JSON preset of your rig.</p>
+        <div class="metrics">
+          <div class="metric"><span>Presets</span><strong>3 Themes</strong></div>
+          <div class="metric"><span>Audio</span><strong>WebAudio</strong></div>
+          <div class="metric"><span>Mobile</span><strong>Adaptive</strong></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="chapter chapter--center" data-index="6">
+      <article class="card">
+        <div class="eyebrow">Sector 06 // Dock Gate</div>
+        <h2>Ready For Deployment</h2>
+        <p>Self-contained in one HTML file with zero build step. Drop it into any static host or embed your own GLTF/GLB assets.</p>
+        <div class="cta-row" style="justify-content:center;">
+          <button class="primary-btn" id="jumpTopBtn" type="button">Re-Enter Orbit</button>
+          <button class="icon-btn" id="copyShareBtn" type="button">Copy Preset Link</button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script type="module">
+    import * as THREE from "https://unpkg.com/three@0.165.0/build/three.module.js";
+
+    const PALETTES = {
+      cyber:   { fog: 0x05070d, accent: 0x38bdf8, accent2: 0xf97316, accent3: 0xa855f7 },
+      ember:   { fog: 0x0c0605, accent: 0xfb7185, accent2: 0xf59e0b, accent3: 0xef4444 },
+      emerald: { fog: 0x040b09, accent: 0x34d399, accent2: 0x2dd4bf, accent3: 0xa3e635 }
+    };
+
+    const state = {
+      palette: "cyber",
+      orbitSpeed: 1.0,
+      turbulence: 1.2,
+      damping: 0.08,
+      targetScroll: 0,
+      smoothScroll: 0,
+      scrollVelocity: 0,
+      pointer: { x: 0, y: 0, targetX: 0, targetY: 0 },
+      dragOffset: { yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0 },
+      dragging: false,
+      lastPointer: { x: 0, y: 0 },
+      audioEnabled: false
+    };
+
+    // DOM refs
+    const canvas = document.getElementById("scene-canvas");
+    const preloader = document.getElementById("preloader");
+    const loadPct = document.getElementById("loadPct");
+    const loadFill = document.getElementById("loadFill");
+    const rulerFill = document.getElementById("rulerFill");
+    const rulerPct = document.getElementById("rulerPct");
+    const tScroll = document.getElementById("tScroll");
+    const tCam = document.getElementById("tCam");
+    const tFps = document.getElementById("tFps");
+    const tDpr = document.getElementById("tDpr");
+    const toast = document.getElementById("toast");
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("is-visible");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove("is-visible"), 2200);
+    }
+
+    // Renderer
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    const initialDpr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(initialDpr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    tDpr.textContent = initialDpr.toFixed(1);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(PALETTES.cyber.fog, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 180);
+
+    // Lights
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x090d16, 0.9);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+    keyLight.position.set(8, 12, 10);
+    scene.add(keyLight);
+
+    const accentLight = new THREE.PointLight(PALETTES.cyber.accent, 6, 26);
+    accentLight.position.set(-5, 3, 4);
+    scene.add(accentLight);
+
+    const warmLight = new THREE.PointLight(PALETTES.cyber.accent2, 5, 24);
+    warmLight.position.set(6, -3, -4);
+    scene.add(warmLight);
+
+    // Citadel Group
+    const citadel = new THREE.Group();
+    scene.add(citadel);
+
+    // Custom GLSL Plasma Core
+    const coreUniforms = {
+      uTime: { value: 0 },
+      uTurbulence: { value: state.turbulence },
+      uColorA: { value: new THREE.Color(PALETTES.cyber.accent) },
+      uColorB: { value: new THREE.Color(PALETTES.cyber.accent2) }
+    };
+
+    const coreMat = new THREE.ShaderMaterial({
+      uniforms: coreUniforms,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uTurbulence;
+        varying vec3 vNormal;
+        varying vec3 vPos;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          float wave = sin(position.x * 3.2 + uTime * 2.1)
+                     * cos(position.y * 3.2 - uTime * 1.7)
+                     * sin(position.z * 3.2 + uTime * 1.3);
+          vec3 displaced = position + normal * (wave * 0.14 * uTurbulence);
+          vPos = displaced;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        varying vec3 vNormal;
+        varying vec3 vPos;
+        void main() {
+          float fresnel = pow(1.0 - abs(dot(vNormal, vec3(0.0, 0.0, 1.0))), 2.2);
+          float bands = 0.5 + 0.5 * sin(vPos.y * 9.0 - uTime * 3.5 + vPos.x * 4.0);
+          vec3 col = mix(uColorA, uColorB, bands);
+          gl_FragColor = vec4(col * (0.65 + fresnel * 1.6), 0.96);
+        }
+      `
+    });
+
+    const coreMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.45, 5), coreMat);
+    citadel.add(coreMesh);
+
+    // Outer Wireframe Cage
+    const cageMat = new THREE.MeshBasicMaterial({
+      color: PALETTES.cyber.accent,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.22
+    });
+    const cageMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1.92, 2), cageMat);
+    citadel.add(cageMesh);
+
+    // Gyroscopic Rings
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x182235,
+      metalness: 0.85,
+      roughness: 0.24
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: PALETTES.cyber.accent,
+      emissive: PALETTES.cyber.accent,
+      emissiveIntensity: 0.65,
+      metalness: 0.4,
+      roughness: 0.2
+    });
+
+    const ring1 = new THREE.Group();
+    ring1.add(new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.14, 20, 96), armorMat));
+    ring1.add(new THREE.Mesh(new THREE.TorusGeometry(2.82, 0.025, 12, 96), trimMat));
+    citadel.add(ring1);
+
+    const ring2 = new THREE.Group();
+    ring2.add(new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.11, 18, 96), armorMat));
+    ring2.rotation.set(Math.PI / 3, Math.PI / 5, 0);
+    citadel.add(ring2);
+
+    // Vertical Monolith Spires
+    const spireGeo = new THREE.BoxGeometry(0.28, 5.4, 0.45);
+    const spires = [];
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
+      const spire = new THREE.Mesh(spireGeo, armorMat);
+      spire.position.set(Math.cos(angle) * 4.1, 0, Math.sin(angle) * 4.1);
+      spire.lookAt(0, 0, 0);
+      citadel.add(spire);
+      spires.push(spire);
+    }
+
+    // Instanced Relay Satellites
+    const satCount = 24;
+    const satGeo = new THREE.OctahedronGeometry(0.18, 0);
+    const satMat = new THREE.MeshStandardMaterial({
+      color: PALETTES.cyber.accent2,
+      emissive: PALETTES.cyber.accent2,
+      emissiveIntensity: 0.45,
+      metalness: 0.7,
+      roughness: 0.25
+    });
+    const satInstanced = new THREE.InstancedMesh(satGeo, satMat, satCount);
+    const satSeeds = [];
+    for (let i = 0; i < satCount; i++) {
+      satSeeds.push({
+        radius: 4.8 + (i % 4) * 0.9,
+        speed: (0.25 + (i % 5) * 0.08) * (i % 2 === 0 ? 1 : -1),
+        phase: (i / satCount) * Math.PI * 2,
+        yAmp: 0.6 + (i % 3) * 0.75
+      });
+    }
+    scene.add(satInstanced);
+
+    // Starfield
+    const starCount = 2400;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 10 + Math.random() * 68;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3]     = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0xdbeafe,
+      size: 0.22,
+      transparent: true,
+      opacity: 0.75
+    });
+    const stars = new THREE.Points(starGeo, starMat);
+    scene.add(stars);
+
+    // Horizon Grid
+    const grid = new THREE.GridHelper(160, 64, PALETTES.cyber.accent, 0x162238);
+    grid.position.y = -7.5;
+    scene.add(grid);
+
+    // Spline Camera Path
+    const camCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.8, 11.5),
+      new THREE.Vector3(6.5, 2.6, 7.2),
+      new THREE.Vector3(7.4, -0.6, 0.5),
+      new THREE.Vector3(2.2, 4.2, -7.8),
+      new THREE.Vector3(-7.6, 1.4, -2.5),
+      new THREE.Vector3(-4.8, -2.2, 7.8),
+      new THREE.Vector3(0, 2.4, 9.2)
+    ]);
+
+    const lookCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-0.6, 0.2, 0),
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.4, -0.2, 0),
+      new THREE.Vector3(0, 0.3, 0),
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0.2, 0)
+    ]);
+
+    // Optional Web Audio Ambient Drone
+    let audioCtx = null;
+    let droneGain = null;
+    let droneOsc = null;
+
+    function toggleAudio() {
+      if (!state.audioEnabled) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        droneOsc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        droneGain = audioCtx.createGain();
+        droneOsc.type = "sawtooth";
+        droneOsc.frequency.value = 55;
+        filter.type = "lowpass";
+        filter.frequency.value = 240;
+        droneGain.gain.value = 0.04;
+        droneOsc.connect(filter);
+        filter.connect(droneGain);
+        droneGain.connect(audioCtx.destination);
+        droneOsc.start();
+        state.audioEnabled = true;
+        audioBtn.textContent = "Audio: On";
+        audioBtn.classList.add("is-on");
+      } else {
+        droneOsc?.stop();
+        audioCtx?.close();
+        audioCtx = null;
+        state.audioEnabled = false;
+        audioBtn.textContent = "Audio: Off";
+        audioBtn.classList.remove("is-on");
+      }
+    }
+
+    // Palette Switcher
+    function applyPalette(name) {
+      const p = PALETTES[name] || PALETTES.cyber;
+      state.palette = name;
+      document.body.dataset.palette = name;
+      scene.fog.color.setHex(p.fog);
+      coreUniforms.uColorA.value.setHex(p.accent);
+      coreUniforms.uColorB.value.setHex(p.accent2);
+      cageMat.color.setHex(p.accent);
+      trimMat.color.setHex(p.accent);
+      trimMat.emissive.setHex(p.accent);
+      satMat.color.setHex(p.accent2);
+      satMat.emissive.setHex(p.accent2);
+      accentLight.color.setHex(p.accent);
+      warmLight.color.setHex(p.accent2);
+      grid.material.color?.setHex?.(p.accent);
+      document.querySelectorAll(".palette-btn").forEach((b) => {
+        b.classList.toggle("is-selected", b.dataset.palette === name);
+      });
+    }
+
+    // UI Events
+    const audioBtn = document.getElementById("audioBtn");
+    const configBtn = document.getElementById("configBtn");
+    const closeDrawerBtn = document.getElementById("closeDrawerBtn");
+    const configDrawer = document.getElementById("configDrawer");
+    const speedRange = document.getElementById("speedRange");
+    const turbRange = document.getElementById("turbRange");
+    const dampRange = document.getElementById("dampRange");
+
+    audioBtn.addEventListener("click", toggleAudio);
+    configBtn.addEventListener("click", () => configDrawer.classList.toggle("is-open"));
+    closeDrawerBtn.addEventListener("click", () => configDrawer.classList.remove("is-open"));
+
+    document.querySelectorAll(".palette-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyPalette(btn.dataset.palette));
+    });
+
+    speedRange.addEventListener("input", () => {
+      state.orbitSpeed = parseFloat(speedRange.value);
+      document.getElementById("speedVal").textContent = `${state.orbitSpeed.toFixed(1)}x`;
+    });
+    turbRange.addEventListener("input", () => {
+      state.turbulence = parseFloat(turbRange.value);
+      coreUniforms.uTurbulence.value = state.turbulence;
+      document.getElementById("turbVal").textContent = state.turbulence.toFixed(1);
+    });
+    dampRange.addEventListener("input", () => {
+      state.damping = parseFloat(dampRange.value);
+      document.getElementById("dampVal").textContent = state.damping.toFixed(2);
+    });
+
+    document.getElementById("resetCamBtn").addEventListener("click", () => {
+      state.dragOffset.targetYaw = 0;
+      state.dragOffset.targetPitch = 0;
+      applyPalette("cyber");
+      speedRange.value = 1;
+      turbRange.value = 1.2;
+      dampRange.value = 0.08;
+      state.orbitSpeed = 1;
+      state.turbulence = 1.2;
+      state.damping = 0.08;
+      coreUniforms.uTurbulence.value = 1.2;
+      document.getElementById("speedVal").textContent = "1.0x";
+      document.getElementById("turbVal").textContent = "1.2";
+      document.getElementById("dampVal").textContent = "0.08";
+      showToast("Rig reset to defaults");
+    });
+
+    document.getElementById("exportJsonBtn").addEventListener("click", async () => {
+      const payload = JSON.stringify({
+        palette: state.palette,
+        orbitSpeed: state.orbitSpeed,
+        turbulence: state.turbulence,
+        damping: state.damping
+      }, null, 2);
+      try { await navigator.clipboard.writeText(payload); } catch {}
+      showToast("Config JSON copied");
+    });
+
+    document.getElementById("copyShareBtn").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(window.location.href); } catch {}
+      showToast("Preset link copied");
+    });
+
+    document.getElementById("jumpTopBtn").addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    // Chapter Nav & Intersection
+    const chapters = Array.from(document.querySelectorAll(".chapter"));
+    const navPills = Array.from(document.querySelectorAll(".nav-pill"));
+
+    navPills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const idx = Number(pill.dataset.target);
+        const sec = chapters[idx];
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      });
+    });
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const idx = Number(entry.target.dataset.index);
+            chapters.forEach((c, i) => c.classList.toggle("is-active", i === idx));
+            navPills.forEach((p) => p.classList.toggle("is-active", Number(p.dataset.target) === idx));
+          }
+        });
+      },
+      { threshold: 0.45 }
+    );
+    chapters.forEach((c) => io.observe(c));
+
+    // Scroll & Pointer
+    function onScroll() {
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const next = Math.min(1, Math.max(0, window.scrollY / max));
+      state.scrollVelocity = Math.abs(next - state.targetScroll);
+      state.targetScroll = next;
+      const pct = Math.round(next * 100);
+      rulerFill.style.height = `${pct}%`;
+      rulerPct.textContent = `${String(pct).padStart(3, "0")}%`;
+      tScroll.textContent = next.toFixed(2);
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+
+    window.addEventListener("pointermove", (e) => {
+      state.pointer.targetX = (e.clientX / window.innerWidth) * 2 - 1;
+      state.pointer.targetY = (e.clientY / window.innerHeight) * 2 - 1;
+      if (state.dragging) {
+        const dx = e.clientX - state.lastPointer.x;
+        const dy = e.clientY - state.lastPointer.y;
+        state.dragOffset.targetYaw += dx * 0.006;
+        state.dragOffset.targetPitch = THREE.MathUtils.clamp(state.dragOffset.targetPitch + dy * 0.004, -0.7, 0.7);
+        state.lastPointer = { x: e.clientX, y: e.clientY };
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      state.dragging = true;
+      state.lastPointer = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener("pointerup", () => { state.dragging = false; });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Boot progress
+    let boot = 0;
+    const bootTimer = setInterval(() => {
+      boot = Math.min(100, boot + 25);
+      loadPct.textContent = `${boot}%`;
+      loadFill.style.width = `${boot}%`;
+      if (boot >= 100) {
+        clearInterval(bootTimer);
+        preloader.classList.add("is-done");
+      }
+    }, 90);
+
+    // Loop
+    const clock = new THREE.Clock();
+    const dummy = new THREE.Object3D();
+    let frameCount = 0;
+    let fpsTimer = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      state.smoothScroll += (state.targetScroll - state.smoothScroll) * state.damping;
+      state.pointer.x += (state.pointer.targetX - state.pointer.x) * 0.06;
+      state.pointer.y += (state.pointer.targetY - state.pointer.y) * 0.06;
+      state.dragOffset.yaw += (state.dragOffset.targetYaw - state.dragOffset.yaw) * 0.08;
+      state.dragOffset.pitch += (state.dragOffset.targetPitch - state.dragOffset.pitch) * 0.08;
+
+      const t = THREE.MathUtils.clamp(state.smoothScroll, 0, 0.9999);
+      const camPos = camCurve.getPointAt(t);
+      const lookPos = lookCurve.getPointAt(t);
+
+      camera.position.set(
+        camPos.x + state.pointer.x * 0.9,
+        camPos.y - state.pointer.y * 0.6 + state.dragOffset.pitch * 3.0,
+        camPos.z
+      );
+      camera.lookAt(lookPos);
+
+      // Update shaders & rig
+      coreUniforms.uTime.value = elapsed * state.orbitSpeed;
+      citadel.rotation.y = elapsed * 0.14 * state.orbitSpeed + state.dragOffset.yaw;
+      citadel.rotation.x = state.dragOffset.pitch * 0.45;
+      ring1.rotation.z = elapsed * 0.45 * state.orbitSpeed;
+      ring1.rotation.x = Math.sin(elapsed * 0.5) * 0.35;
+      ring2.rotation.y = -elapsed * 0.32 * state.orbitSpeed;
+      cageMesh.rotation.y = -elapsed * 0.25 * state.orbitSpeed;
+
+      spires.forEach((s, i) => {
+        s.position.y = Math.sin(elapsed * 1.4 + i) * 0.35;
+      });
+
+      // Satellites
+      for (let i = 0; i < satCount; i++) {
+        const seed = satSeeds[i];
+        const ang = elapsed * seed.speed * state.orbitSpeed + seed.phase;
+        dummy.position.set(
+          Math.cos(ang) * seed.radius,
+          Math.sin(ang * 1.6 + seed.phase) * seed.yAmp,
+          Math.sin(ang) * seed.radius
+        );
+        dummy.rotation.set(ang, ang * 0.7, 0);
+        dummy.updateMatrix();
+        satInstanced.setMatrixAt(i, dummy.matrix);
+      }
+      satInstanced.instanceMatrix.needsUpdate = true;
+
+      stars.rotation.y = elapsed * 0.025 + state.smoothScroll * 1.8;
+
+      if (droneOsc && audioCtx) {
+        droneOsc.frequency.setTargetAtTime(55 + state.smoothScroll * 65, audioCtx.currentTime, 0.15);
+      }
+
+      renderer.render(scene, camera);
+
+      // Telemetry
+      frameCount++;
+      fpsTimer += dt;
+      if (fpsTimer >= 0.5) {
+        tFps.textContent = String(Math.round(frameCount / fpsTimer));
+        tCam.textContent = `${camera.position.x.toFixed(1)}, ${camera.position.y.toFixed(1)}, ${camera.position.z.toFixed(1)}`;
+        frameCount = 0;
+        fpsTimer = 0;
+      }
+    }
+
+    animate();
+  </script>
+</body>
+</html>
